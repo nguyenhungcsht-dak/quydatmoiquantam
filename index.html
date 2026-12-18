@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Quỹ đất QT" />
+  <meta name="theme-color" content="#0f172a" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <title>Quỹ đất Quảng Trị — Ứng dụng di động</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    * { -webkit-tap-highlight-color: transparent; }
+    html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; background: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    #appShell { height: 100dvh; display: flex; flex-direction: column; max-width: 520px; margin: 0 auto; background: #f8fafc; position: relative; box-shadow: 0 0 32px rgba(15,23,42,0.12); }
+    #map { width: 100%; height: 100%; z-index: 1; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .pb-safe { padding-bottom: max(0.5rem, env(safe-area-inset-bottom)); }
+    .sheet-enter { transform: translateY(0%); opacity: 1; pointer-events: auto; }
+    .sheet-exit { transform: translateY(110%); opacity: 0; pointer-events: none; }
+    .leaflet-control-zoom { margin-bottom: 12px !important; }
+  </style>
+</head>
+<body>
+  <div id="appShell">
+    <!-- Top Header + Search -->
+    <header class="bg-slate-900 text-white px-3 pt-2.5 pb-2 z-20 shrink-0 shadow">
+      <div class="flex items-center justify-between gap-2 mb-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <div class="w-8 h-8 rounded-lg bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-300 shrink-0">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 21s-6-5.373-6-10a6 6 0 1112 0c0 4.627-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></svg>
+          </div>
+          <div class="min-w-0">
+            <h1 class="text-sm font-bold truncate leading-tight">Quỹ đất Quảng Trị</h1>
+            <p class="text-[10px] text-slate-300 truncate"><span id="hdrCount">50</span> khu · <span id="hdrArea">80,15</span> ha (chưa giao, chưa cho thuê)</p>
+          </div>
+        </div>
+        <select id="wardFilter" class="bg-slate-800 text-white text-[11px] border border-slate-700 rounded-lg px-2 py-1.5 focus:outline-none max-w-[130px]">
+          <option value="">Tất cả phường/xã</option>
+          <option value="Phường Nam Đông Hà">P. Nam Đông Hà</option>
+          <option value="Phường Đông Hà">P. Đông Hà</option>
+          <option value="Xã Cửa Việt">X. Cửa Việt</option>
+          <option value="Xã Vĩnh Định">X. Vĩnh Định</option>
+          <option value="Xã Lao Bảo">X. Lao Bảo</option>
+        </select>
+      </div>
+
+      <!-- Search input -->
+      <div class="relative mb-2">
+        <svg class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path stroke-linecap="round" d="M21 21l-4.35-4.35"/></svg>
+        <input id="searchInput" type="search" placeholder="Tìm mã khu, tên đất, quy hoạch..." class="w-full pl-8 pr-3 py-1.5 rounded-lg bg-white text-slate-900 text-xs placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-400" />
+      </div>
+
+      <!-- Filter Chips -->
+      <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5 text-[11px]" id="chipBar">
+        <button data-group="" class="chip shrink-0 px-2.5 py-1 rounded-full font-semibold bg-white text-slate-900">Tất cả</button>
+        <button data-group="tmdv" class="chip shrink-0 px-2.5 py-1 rounded-full font-medium bg-slate-800 text-slate-100 inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-pink-500"></span>Thương mại, DV</button>
+        <button data-group="green" class="chip shrink-0 px-2.5 py-1 rounded-full font-medium bg-slate-800 text-slate-100 inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-green-500"></span>Cây xanh, bãi xe</button>
+        <button data-group="public" class="chip shrink-0 px-2.5 py-1 rounded-full font-medium bg-slate-800 text-slate-100 inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-blue-500"></span>Trụ sở, sự nghiệp</button>
+        <button data-group="other" class="chip shrink-0 px-2.5 py-1 rounded-full font-medium bg-slate-800 text-slate-100 inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-600"></span>Đất khác</button>
+      </div>
+    </header>
+
+    <!-- Main Views -->
+    <main class="flex-1 relative overflow-hidden">
+      <!-- TAB 1: MAP -->
+      <section id="tabMap" class="absolute inset-0">
+        <div id="map"></div>
+
+        <!-- Floating map buttons -->
+        <div class="absolute top-3 right-3 z-[400] flex flex-col gap-2">
+          <button id="btnToggleLayer" title="Đổi nền bản đồ" class="w-10 h-10 rounded-full bg-white shadow-md border border-slate-200 flex items-center justify-center text-slate-700 active:scale-95">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+          </button>
+          <button id="btnMyLoc" title="Vị trí của tôi" class="w-10 h-10 rounded-full bg-white shadow-md border border-slate-200 flex items-center justify-center text-blue-600 active:scale-95">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path stroke-linecap="round" d="M12 2v3m0 14v3M2 12h3m14 0h3"/><circle cx="12" cy="12" r="7"/></svg>
+          </button>
+          <button id="btnFitAll" title="Xem toàn bộ" class="w-10 h-10 rounded-full bg-white shadow-md border border-slate-200 flex items-center justify-center text-slate-700 active:scale-95">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4h4m12 4V4h-4M4 16v4h4m12-4v4h-4"/></svg>
+          </button>
+        </div>
+
+        <!-- Bottom-Sheet Plot Detail -->
+        <div id="detailSheet" class="sheet-exit transition-all duration-200 absolute left-2.5 right-2.5 bottom-2.5 z-[450] bg-white rounded-2xl shadow-2xl border border-slate-200 p-3.5 max-h-[65%] overflow-y-auto">
+          <div class="flex items-start justify-between gap-2 mb-1.5">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5 mb-1">
+                <span id="dsBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full"></span>
+                <span id="dsCode" class="text-[11px] font-bold text-slate-500"></span>
+              </div>
+              <h2 id="dsName" class="text-sm font-bold text-slate-900 leading-snug"></h2>
+            </div>
+            <button id="btnCloseSheet" class="p-1 rounded-full text-slate-400 hover:bg-slate-100 shrink-0">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12"/></svg>
+            </button>
+          </div>
+          <div class="grid grid-cols-2 gap-2 text-xs bg-slate-50 rounded-xl p-2.5 mb-2.5 border border-slate-100">
+            <div><span class="text-slate-400 block text-[10px]">Diện tích</span><strong id="dsArea" class="text-slate-900"></strong></div>
+            <div><span class="text-slate-400 block text-[10px]">Đơn vị hành chính</span><strong id="dsWard" class="text-slate-900"></strong></div>
+            <div class="col-span-2"><span class="text-slate-400 block text-[10px]">Quy hoạch</span><span id="dsPlan" class="text-slate-800 font-medium"></span></div>
+            <div class="col-span-2"><span class="text-slate-400 block text-[10px]">Pháp lý / Quyết định</span><span id="dsLegal" class="text-slate-700"></span></div>
+            <div class="col-span-2"><span class="text-slate-400 block text-[10px]">Ghi chú / Mục đích</span><span id="dsMethod" class="text-slate-700"></span></div>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <a id="dsDirBtn" target="_blank" rel="noopener" class="py-2.5 rounded-xl bg-slate-100 text-slate-800 text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-95">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"/></svg>
+              Chỉ đường
+            </a>
+            <button id="dsRegBtn" class="py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-95">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+              Đăng ký quan tâm
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: LIST -->
+      <section id="tabList" class="hidden absolute inset-0 overflow-y-auto p-3 space-y-2.5 bg-slate-100"></section>
+
+      <!-- TAB 3: REGISTER -->
+      <section id="tabReg" class="hidden absolute inset-0 overflow-y-auto p-3 bg-slate-100">
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <h2 class="text-sm font-bold text-slate-900 mb-0.5">Đăng ký quan tâm quỹ đất</h2>
+          <p class="text-[11px] text-slate-500 mb-3">Thông tin được gửi trực tiếp về Google Sheets của Trung tâm.</p>
+          <form id="mobileRegForm" class="space-y-3 text-xs">
+            <div>
+              <label class="block font-semibold text-slate-700 mb-1">Khu đất quan tâm *</label>
+              <select id="regPlot" required class="w-full px-3 py-2.5 border border-slate-200 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"></select>
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-700 mb-1">Tên doanh nghiệp / Cá nhân *</label>
+              <input id="regName" required type="text" placeholder="Ví dụ: Công ty TNHH ABC" class="w-full px-3 py-2.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-700 mb-1">Số điện thoại *</label>
+              <input id="regPhone" required type="tel" inputmode="tel" placeholder="09xx xxx xxx" class="w-full px-3 py-2.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-700 mb-1">Email liên hệ</label>
+              <input id="regEmail" type="email" inputmode="email" placeholder="email@congty.vn" class="w-full px-3 py-2.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-700 mb-1">Nhu cầu</label>
+              <select id="regNeed" class="w-full px-3 py-2.5 border border-slate-200 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                <option value="Tham gia đấu giá QSDĐ">Tham gia đấu giá QSDĐ</option>
+                <option value="Thuê đất ngắn hạn">Thuê đất ngắn hạn</option>
+                <option value="Đề xuất đầu tư dự án">Đề xuất đầu tư dự án</option>
+                <option value="Tìm hiểu thông tin quy hoạch">Tìm hiểu thông tin quy hoạch</option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-700 mb-1">Ghi chú</label>
+              <textarea id="regNote" rows="2" placeholder="Nội dung cần tư vấn thêm..." class="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"></textarea>
+            </div>
+            <button id="btnSubmitReg" type="submit" class="w-full py-3 rounded-xl bg-emerald-600 text-white font-bold text-sm shadow active:scale-[0.98]">Gửi đăng ký</button>
+          </form>
+        </div>
+      </section>
+
+      <!-- TAB 4: STATS -->
+      <section id="tabStats" class="hidden absolute inset-0 overflow-y-auto p-3 space-y-3 bg-slate-100">
+        <div class="grid grid-cols-2 gap-2.5">
+          <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
+            <p class="text-[11px] text-slate-500">Tổng số khu đất</p>
+            <p id="stTotal" class="text-2xl font-bold text-slate-900 mt-0.5">0</p>
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
+            <p class="text-[11px] text-slate-500">Tổng diện tích</p>
+            <p class="text-2xl font-bold text-emerald-700 mt-0.5"><span id="stHa">0</span> <span class="text-xs font-normal text-slate-500">ha</span></p>
+          </div>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
+          <h3 class="text-xs font-bold text-slate-800 mb-2.5">Phân loại theo màu trên bản đồ</h3>
+          <div id="stByGroup" class="space-y-2.5"></div>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
+          <h3 class="text-xs font-bold text-slate-800 mb-2.5">Phân bố theo phường / xã</h3>
+          <div id="stByWard" class="space-y-2"></div>
+        </div>
+        <div class="bg-blue-50 border border-blue-200 rounded-2xl p-3 text-[11px] text-blue-900">
+          <strong>Mẹo cài lên điện thoại:</strong> Mở đường dẫn trên Safari (iPhone) hoặc Chrome (Android) rồi chọn <strong>Thêm vào màn hình chính</strong> để dùng như ứng dụng riêng.
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom App Navigation -->
+    <nav class="bg-white border-t border-slate-200 grid grid-cols-4 shrink-0 z-30 pb-safe pt-1.5">
+      <button data-tab="tabMap" class="navBtn flex flex-col items-center py-1 text-emerald-600">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/></svg>
+        <span class="text-[10px] font-semibold mt-0.5">Bản đồ</span>
+      </button>
+      <button data-tab="tabList" class="navBtn flex flex-col items-center py-1 text-slate-500">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
+        <span class="text-[10px] font-medium mt-0.5">Danh sách</span>
+      </button>
+      <button data-tab="tabReg" class="navBtn flex flex-col items-center py-1 text-slate-500">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+        <span class="text-[10px] font-medium mt-0.5">Đăng ký</span>
+      </button>
+      <button data-tab="tabStats" class="navBtn flex flex-col items-center py-1 text-slate-500">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+        <span class="text-[10px] font-medium mt-0.5">Thống kê</span>
+      </button>
+    </nav>
+
+    <!-- Toast -->
+    <div id="toast" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-[600] bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-full shadow-xl max-w-[90vw] text-center"></div>
+  </div>
+
+  <script>
+    const GOOGLE_SHEETS_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbzBmcBieGNN1Av2VewGy6PyD2ZAtlC9-fVDcWUlbYJpN_iKISJxyHyxM3YKBGRFucv9fA/exec';
+
+    const GROUP_META = {
+      tmdv:   { label: 'Thương mại, dịch vụ', color: '#ec4899', badgeClass: 'bg-pink-100 text-pink-700' },
+      green:  { label: 'Đất cây xanh, bãi đỗ xe', color: '#16a34a', badgeClass: 'bg-green-100 text-green-700' },
+      public: { label: 'Đất trụ sở, công trình sự nghiệp', color: '#2563eb', badgeClass: 'bg-blue-100 text-blue-700' },
+      other:  { label: 'Đất khác', color: '#b45309', badgeClass: 'bg-amber-100 text-amber-800' }
+    };
+
+    function getLandColorKey(plan) {
+      const s = (plan || '').toLowerCase();
+      if (s.includes('thương mại') || s.includes('dịch vụ') || s.includes('logistic')) return 'tmdv';
+      if (s.includes('cây xanh') || s.includes('bãi đỗ xe')) return 'green';
+      if (s.includes('trụ sở') || s.includes('trụ sơ') || s.includes('sự nghiệp') || s.includes('y tế') || s.includes('giáo dục') || s.includes('thể dục') || s.includes('thể thao') || s.includes('công cộng')) return 'public';
+      return 'other';
+    }
+
+    const PLOTS = [{"id": "TD-01", "name": "Đất thu hồi của Công ty Triệu Duy", "ward": "Phường Nam Đông Hà", "area": 4079.0, "plan": "Y tế", "group": "public", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Nhân · Quỹ đất thu hồi từ các tổ chức giao cho Trung tâm quản lý", "price": "Đất chưa giao, chưa cho thuê", "legal": "1345/QĐ-UBND ngày 29/6/2015", "method": "Đề xuất Bố trí các công trình phúc lợi, dân sinh. Không bố trí cho DN thuê", "lat": 16.7902, "lng": 107.10627}, {"id": "XDTH-02", "name": "Đất thu hồi Công ty CP XD Tổng hợp Quảng Trị", "ward": "Phường Nam Đông Hà", "area": 2319.0, "plan": "Y tế", "group": "public", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Nhân · Quỹ đất thu hồi từ các tổ chức giao cho Trung tâm quản lý", "price": "Đất chưa giao, chưa cho thuê", "legal": "1344/QĐ-UBND ngày 29/6/2015; 1393/QĐ-UBND ngày 13/6/2024", "method": "Đề xuất UBND tỉnh đưa đất vào sử dụng theo quy hoạch được phê duyệt", "lat": 16.79038, "lng": 107.1059}, {"id": "SV-03", "name": "Đất thu hồi Công ty CP Tư vấn ĐTXD Song Vinh", "ward": "Phường Nam Đông Hà", "area": 2660.0, "plan": "Y tế", "group": "public", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Nhân · Quỹ đất thu hồi từ các tổ chức giao cho Trung tâm quản lý", "price": "Đất chưa giao, chưa cho thuê", "legal": "1343/QĐ-UBND ngày 29/6/2015", "method": "Bố trí các công trình phúc lợi, dân sinh", "lat": 16.78989, "lng": 107.10668}, {"id": "HN-04", "name": "Đất thu hồi Công ty TNHH MTV Du lịch Hữu Nghị", "ward": "Phường Nam Đông Hà", "area": 25996.0, "plan": "Đất ở và hạ tầng giao thông", "group": "other", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Nhân · Quỹ đất thu hồi từ các tổ chức giao cho Trung tâm quản lý", "price": "Đất chưa giao, chưa cho thuê", "legal": "1442/QĐ-UBND ngày 10/7/2015", "method": "Lập PA qui hoạch, khai thác sử dụng đảm bảo không làm ảnh hưởng đến không gian công viên; khu đất thuộc khu vực đã được UBND tỉnh giao đấu giá để lựa chọn nhà đầu tư thực hiện dự án tại Quyết định số 1898/QĐ-UBND ngày 31/7/2024", "lat": 16.7914, "lng": 107.10459}, {"id": "DV24", "name": "Đất thu hồi công ty TNHH MTV Tiến Khoa", "ward": "Phường Nam Đông Hà", "area": 4057.0, "plan": "Dịch vụ logistic", "group": "tmdv", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Nhân · Quỹ đất thu hồi từ các tổ chức giao cho Trung tâm quản lý", "price": "Đất chưa giao, chưa cho thuê", "legal": "2010/QĐ-UBND ngày 22/9/2015", "method": "Tổ chức đấu giá", "lat": 16.78804, "lng": 107.08923}, {"id": "DV1.2", "name": "Đất phía Tây trạm điện 110kVA", "ward": "Phường Nam Đông Hà", "area": 2016.0, "plan": "Thương mại, dịch vụ", "group": "tmdv", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Nhân · Quỹ đất thu hồi từ các tổ chức giao cho Trung tâm quản lý", "price": "Đất chưa giao, chưa cho thuê", "legal": "2513/QĐ-UBND ngày 16/11/2015", "method": "Đấu giá TM-DV", "lat": 16.79826, "lng": 107.12051}, {"id": "TTGC-07", "name": "Đất thu hồi Trung tâm giống cây trồng, vật nuôi", "ward": "Phường Đông Hà", "area": 90681.0, "plan": "Cây xanh vườn ươm", "group": "green", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Tuấn · Quỹ đất thu hồi từ các tổ chức giao cho Trung tâm quản lý", "price": "Đất chưa giao, chưa cho thuê", "legal": "1606/QĐ-UBND ngày 11/7/2016", "method": "Quản lý, tạo quỹ đất sạch để xem xét giao đất hoặc tổ chức đấu giá theo quy định, GPMB thửa 48; Khu đất đã được UBND tỉnh phê duyệt chủ trương đầu tư, chấp thuận nhà đầu tư để thực hiện dự án tại Quyết định số 777/QĐ-UBND ngày 14/3/2022", "lat": 16.78783, "lng": 107.05571}, {"id": "LGD-04", "name": "Đất thu hồi công ty An Phú", "ward": "Phường Đông Hà", "area": 5355.0, "plan": "Dịch vụ logistic", "group": "tmdv", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Tuấn · Quỹ đất thu hồi từ các tổ chức giao cho Trung tâm quản lý", "price": "Đất chưa giao, chưa cho thuê", "legal": "265/QĐ-UBND ngày 22/01/2020; 1434/QĐ-UBND ngày 30/5/2022", "method": "Lập PA bồi thường, hỗ trợ giải phóng mặt bằng, xử lý tài sản trên đất (nếu có) và đề xuất đưa đất vào sử dụng theo quy định", "lat": 16.79119, "lng": 107.05949}, {"id": "DV.23", "name": "Đất thu hồi Công ty CP ô tô số 1 Quảng Trị", "ward": "Phường Đông Hà", "area": 2060.0, "plan": "Thương mại, dịch vụ", "group": "tmdv", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Tuấn · Quỹ đất thu hồi từ các tổ chức giao cho Trung tâm quản lý", "price": "Đất chưa giao, chưa cho thuê", "legal": "1592/QĐ-UBND ngày 01/7/2024", "method": "Đề xuất phương án đề xuất đưa đất vào sử dụng theo quy định", "lat": 16.81815, "lng": 107.1047}, {"id": "DV1", "name": "Đất thu hối Cty thạch cao xi măng", "ward": "Phường Nam Đông Hà", "area": 28835.0, "plan": "Thương mại, dịch vụ", "group": "tmdv", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Tuấn · Quỹ đất thu hồi từ các tổ chức giao cho Trung tâm quản lý", "price": "Đất chưa giao, chưa cho thuê", "legal": "2653/QĐ-UBND ngày 07/11/2024", "method": "Giao Trung tâm quản lý, xây dựng PA báo cáo cấp có thẩm quyền để khai thác tài sản đảm bảo hiệu quả", "lat": 16.80652, "lng": 107.11692}, {"id": "DV4-CV", "name": "Đất thu hồi Cty Bạch Đằng, khu DV4", "ward": "Xã Cửa Việt", "area": 30132.0, "plan": "Thương mại, dịch vụ", "group": "tmdv", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Nhân · Quỹ đất thu hồi từ các tổ chức giao cho Trung tâm quản lý", "price": "Đất chưa giao, chưa cho thuê", "legal": "2738/QĐ-UBND ngày 15/11/2024", "method": "Thu hổi một phần đất đã cho Công tu CP bạch Đằng Quảng Trị thuê tại QĐ 1758/QĐ-UBND ngày 24/9/2024", "lat": 16.91832, "lng": 107.17882}, {"id": "DV3.1", "name": "Đất và trụ sở làm việc (cũ) Toà án nhân dân thành phố Đông Hà", "ward": "Phường Nam Đông Hà", "area": 2028.0, "plan": "Thương mại, dịch vụ", "group": "tmdv", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Nhân · Quỹ đất thu hồi từ các tổ chức giao cho Trung tâm quản lý", "price": "Đất chưa giao, chưa cho thuê", "legal": "2872/QĐ-UBND ngày 26/11/2024", "method": "Quản lý, xây dựng phương án báo cáo cấp có thẩm quyền quyết định xử lý", "lat": 16.79399, "lng": 107.1108}, {"id": "VICO-VD", "name": "Đất thu hồi của Vico", "ward": "Xã Vĩnh Định", "area": 154147.0, "plan": "Sản xuất kinh doanh khác (SKC)", "group": "other", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Tuấn · Quỹ đất thu hồi từ các tổ chức giao cho Trung tâm quản lý", "price": "Đất chưa giao, chưa cho thuê", "legal": "2038/QĐ-UBND ngày 20/6/2025", "method": "Quản lý, đề xuất phương án khai thác", "lat": 16.73077, "lng": 107.24626}, {"id": "DV-21", "name": "Đất thu hồi của Hoài Bảo Trân", "ward": "Phường Nam Đông Hà", "area": 2307.0, "plan": "Thương mại, dịch vụ", "group": "tmdv", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Nhân · Quỹ đất thu hồi từ các tổ chức giao cho Trung tâm quản lý", "price": "Đất chưa giao, chưa cho thuê", "legal": "2040/QĐ-UBND ngày 20/6/2025; giao thực địa ngày 23/7/2025", "method": "Quản lý, đề xuất phương án khai thác", "lat": 16.81224, "lng": 107.11732}, {"id": "ML-15", "name": "Đất thu hồi của Minh Lộc", "ward": "Phường Đông Hà", "area": 199829.0, "plan": "Rừng sản xuất", "group": "other", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Minh · Quỹ đất thu hồi từ các tổ chức giao cho Trung tâm quản lý", "price": "Đất chưa giao, chưa cho thuê", "legal": "2487/QĐ-UBND ngày 30/6/2025; giao thực địa ngày 23/7/2025", "method": "Quản lý, đề xuất phương án khai thác; Giao thực địa ngày 23/7/2025; 9,1 ha/ 19,9 ha đã được cấp GCN; phần diện tích còn lại đã có quyết định thu hồi, chưa GPMB và hiện các tổ chức, cá nhân đang sử dụng đất; trong phạm vi đã được cấp GCN có khoảng 2000m2 đất nghĩa địa còn nguyên cốt tự nhiên, phần còn lại đã được hạ cốt đất tự nhiên và có cây tràm tài sinh; lối vào có 1 nhà bảo vệ chưa hoàn thiện tô, trát, nền cửa, ...", "lat": 16.79607, "lng": 107.06834}, {"id": "TĐC-LB2", "name": "Đất ở Khu tái định cư Tân Thành-Lao Bảo giai đoạn 2", "ward": "Xã Lao Bảo", "area": 458.4, "plan": "Đất ở", "group": "other", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Tuấn · Quỹ đất thu hồi từ các tổ chức giao cho Trung tâm quản lý", "price": "Đất chưa giao, chưa cho thuê", "legal": "2282/QĐ-UBND ngày 27/6/2025", "method": "Quản lý để tổ chức đấu giá QSD đất", "lat": 16.61488, "lng": 106.61367}, {"id": "N9D.CQ17", "name": "Đất công thuộc dự án N9D.CQ17", "ward": "Phường Nam Đông Hà", "area": 946.0, "plan": "Trụ sở cơ quan", "group": "public", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Nhân · Dự án: Xây dựng CSHT khu đô thị Nam quốc lộ 9D", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.79016, "lng": 107.10185}, {"id": "N9D.CQ17-2", "name": "Đất công thuộc dự án N9D.CQ17", "ward": "Phường Nam Đông Hà", "area": 2098.0, "plan": "Trụ sở cơ quan", "group": "public", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Nhân · Dự án: Xây dựng CSHT khu đô thị Nam quốc lộ 9D", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.79027, "lng": 107.10058}, {"id": "N9D.VT1.4", "name": "Đất công thuộc dự án N9D.VT1.4", "ward": "Phường Nam Đông Hà", "area": 8539.0, "plan": "Thể dục thể thao", "group": "public", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Nhân · Dự án: Xây dựng CSHT khu đô thị Nam quốc lộ 9D", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.78897, "lng": 107.09977}, {"id": "N9D.CH1.1", "name": "Đất công thuộc dự án N9D.CH1.1", "ward": "Phường Nam Đông Hà", "area": 12100.0, "plan": "Dịch vụ", "group": "tmdv", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Nhân · Dự án: Xây dựng CSHT khu đô thị Nam quốc lộ 9D", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.78708, "lng": 107.10119}, {"id": "NĐH3.CQ1.5", "name": "Đất công thuộc dự án NĐH3.CQ1.5", "ward": "Phường Nam Đông Hà", "area": 7992.0, "plan": "Trụ sơ cơ quan", "group": "public", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Minh · Dự án: Khu đô thị Nam Đông Hà giai đoạn 3", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.78382, "lng": 107.10294}, {"id": "NĐH3.DV1.5", "name": "Đất công thuộc dự án NĐH3.DV1.5", "ward": "Phường Nam Đông Hà", "area": 13907.0, "plan": "Dịch vụ", "group": "tmdv", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Minh · Dự án: Khu đô thị Nam Đông Hà giai đoạn 3", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.7885, "lng": 107.11297}, {"id": "NĐH3.XO1.6", "name": "Đất công thuộc dự án NĐH3.XO1.6", "ward": "Phường Nam Đông Hà", "area": 5800.0, "plan": "Cây xanh sử dụng công cộng", "group": "green", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Minh · Dự án: Khu đô thị Nam Đông Hà giai đoạn 3", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.78743, "lng": 107.11153}, {"id": "NĐH3.VT1.5", "name": "Đất công thuộc dự án NĐH3.VT1.5", "ward": "Phường Nam Đông Hà", "area": 7140.0, "plan": "Thể dục thể thao", "group": "public", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Minh · Dự án: Khu đô thị Nam Đông Hà giai đoạn 3", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.78501, "lng": 107.1116}, {"id": "NĐH3.GD1.6", "name": "Đất công thuộc dự án NĐH3.GD1.6", "ward": "Phường Nam Đông Hà", "area": 15070.0, "plan": "Giáo dục", "group": "public", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Minh · Dự án: Khu đô thị Nam Đông Hà giai đoạn 3", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.78484, "lng": 107.10642}, {"id": "NĐH3.XĐ1.10", "name": "Đất công thuộc dự án NĐH3.XĐ1.10", "ward": "Phường Nam Đông Hà", "area": 17160.0, "plan": "Cây xanh sử dụng công cộng", "group": "green", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Minh · Dự án: Khu đô thị Nam Đông Hà giai đoạn 3", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.78616, "lng": 107.11314}, {"id": "NĐH3.OXH.2", "name": "Đất công thuộc dự án NĐH3.OXH.2", "ward": "Phường Nam Đông Hà", "area": 16700.0, "plan": "Nhà ở xã hội", "group": "other", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Minh · Dự án: Khu đô thị Nam Đông Hà giai đoạn 3", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.78436, "lng": 107.11016}, {"id": "NĐH3.XO1.5", "name": "Đất công thuộc dự án NĐH3.XO1.5", "ward": "Phường Nam Đông Hà", "area": 7460.0, "plan": "Cây xanh sử dụng công cộng", "group": "green", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Minh · Dự án: Khu đô thị Nam Đông Hà giai đoạn 3", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.78776, "lng": 107.10802}, {"id": "NĐH3.P1.9", "name": "Đất công thuộc dự án NĐH3.P1.9", "ward": "Phường Nam Đông Hà", "area": 4080.0, "plan": "Bãi đỗ xe và cây xanh", "group": "green", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Minh · Dự án: Khu đô thị Nam Đông Hà giai đoạn 3", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.78623, "lng": 107.11016}, {"id": "NĐH3.P1.10", "name": "Đất công thuộc dự án NĐH3.P1.10", "ward": "Phường Nam Đông Hà", "area": 4550.0, "plan": "Bãi đỗ xe và cây xanh", "group": "green", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Minh · Dự án: Khu đô thị Nam Đông Hà giai đoạn 3", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.78618, "lng": 107.10827}, {"id": "NĐH3.P1.11", "name": "Đất công thuộc dự án NĐH3.P1.11", "ward": "Phường Nam Đông Hà", "area": 4470.0, "plan": "Bãi đỗ xe và cây xanh", "group": "green", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Minh · Dự án: Khu đô thị Nam Đông Hà giai đoạn 3", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.78614, "lng": 107.10636}, {"id": "NĐH3.P1.12", "name": "Đất công thuộc dự án NĐH3.P1.12", "ward": "Phường Nam Đông Hà", "area": 9400.0, "plan": "Bãi đỗ xe và cây xanh", "group": "green", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Minh · Dự án: Khu đô thị Nam Đông Hà giai đoạn 3", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.78605, "lng": 107.10394}, {"id": "NĐH3.P1.13", "name": "Đất công thuộc dự án NĐH3.P1.13", "ward": "Phường Nam Đông Hà", "area": 8100.0, "plan": "Bãi đỗ xe và cây xanh", "group": "green", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Minh · Dự án: Khu đô thị Nam Đông Hà giai đoạn 3", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.78603, "lng": 107.10084}, {"id": "TBT.CX-35", "name": "Đất công thuộc dự án TBT.CX-35", "ward": "Phường Nam Đông Hà", "area": 522.0, "plan": "Cây xanh", "group": "green", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Minh · Dự án: Đường Trần Bình Trọng", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.79584, "lng": 107.08742}, {"id": "TBT.CX-35-2", "name": "Đất công thuộc dự án TBT.CX-35", "ward": "Phường Nam Đông Hà", "area": 1792.0, "plan": "Cây xanh", "group": "green", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Minh · Dự án: Đường Trần Bình Trọng", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.79385, "lng": 107.08823}, {"id": "TĐC.DV1.19", "name": "Đất công thuộc dự án TĐC.DV1.19", "ward": "Phường Nam Đông Hà", "area": 4431.0, "plan": "Dịch vụ", "group": "tmdv", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Minh · Dự án: Xây dựng HTKT Khu tái định cư dành cho các hộ di dời khi xây dựng các công trình trên địa bàn thị xã Đông Hà", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.78157, "lng": 107.11238}, {"id": "TĐC.GD2.1", "name": "Đất công thuộc dự án TĐC.GD2.1", "ward": "Phường Nam Đông Hà", "area": 9600.0, "plan": "Giáo dục", "group": "public", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Minh · Dự án: Xây dựng HTKT Khu tái định cư dành cho các hộ di dời khi xây dựng các công trình trên địa bàn thị xã Đông Hà", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.77952, "lng": 107.1137}, {"id": "TĐC.O58", "name": "Đất công thuộc dự án TĐC.O58", "ward": "Phường Nam Đông Hà", "area": 1151.0, "plan": "Công cộng", "group": "public", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Minh · Dự án: Xây dựng HTKT Khu tái định cư dành cho các hộ di dời khi xây dựng các công trình trên địa bàn thị xã Đông Hà", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.78045, "lng": 107.11254}, {"id": "BSH1.DV.12", "name": "Đất công thuộc dự án BSH1.DV.12", "ward": "Phường Đông Hà", "area": 6600.0, "plan": "Dịch vụ", "group": "tmdv", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Tuấn · Dự án: Xây dựng CSHT khu vực Bắc sông Hiếu", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.83424, "lng": 107.08818}, {"id": "BSH1.DV.O_01", "name": "Đất công thuộc dự án BSH1.DV.O_01", "ward": "Phường Đông Hà", "area": 1700.0, "plan": "Dịch vụ", "group": "tmdv", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Tuấn · Dự án: Xây dựng CSHT khu vực Bắc sông Hiếu", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.83446, "lng": 107.08911}, {"id": "BSH1.CXĐV-08", "name": "Đất công thuộc dự án BSH1.CXĐV-08", "ward": "Phường Đông Hà", "area": 12200.0, "plan": "Cây xanh", "group": "green", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Tuấn · Dự án: Xây dựng CSHT khu vực Bắc sông Hiếu", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.83317, "lng": 107.08895}, {"id": "BSH1.CXĐV-09", "name": "Đất công thuộc dự án BSH1.CXĐV-09", "ward": "Phường Đông Hà", "area": 3100.0, "plan": "Cây xanh", "group": "green", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Tuấn · Dự án: Xây dựng CSHT khu vực Bắc sông Hiếu", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.83229, "lng": 107.09012}, {"id": "BSH1.CXĐV_10", "name": "Đất công thuộc dự án BSH1.CXĐV_10", "ward": "Phường Đông Hà", "area": 13000.0, "plan": "Cây xanh", "group": "green", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Tuấn · Dự án: Xây dựng CSHT khu vực Bắc sông Hiếu", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.8324, "lng": 107.0877}, {"id": "BSH1.CQ.9", "name": "Đất công thuộc dự án BSH1.CQ.9", "ward": "Phường Đông Hà", "area": 4700.0, "plan": "Trụ sở cơ quan", "group": "public", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Tuấn · Dự án: Xây dựng CSHT khu vực Bắc sông Hiếu", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.83217, "lng": 107.08656}, {"id": "BSH2.DV3", "name": "Đất công thuộc dự án BSH2.DV3", "ward": "Phường Đông Hà", "area": 10447.0, "plan": "Thương mại, dịch vụ", "group": "tmdv", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Anh · Dự án: Khu đô thị Bắc sông Hiếu giai đoạn 2 (đang thi công xây dựng)", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.8374, "lng": 107.0941}, {"id": "BSH2.DV4", "name": "Đất công thuộc dự án BSH2.DV4", "ward": "Phường Đông Hà", "area": 3923.0, "plan": "Thương mại, dịch vụ", "group": "tmdv", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Anh · Dự án: Khu đô thị Bắc sông Hiếu giai đoạn 2 (đang thi công xây dựng)", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.83626, "lng": 107.09279}, {"id": "BSH2.DV5", "name": "Đất công thuộc dự án BSH2.DV5", "ward": "Phường Đông Hà", "area": 3834.0, "plan": "Thương mại, dịch vụ", "group": "tmdv", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Anh · Dự án: Khu đô thị Bắc sông Hiếu giai đoạn 2 (đang thi công xây dựng)", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.83689, "lng": 107.09212}, {"id": "BSH2.DV9", "name": "Đất công thuộc dự án BSH2.DV9", "ward": "Phường Đông Hà", "area": 8401.0, "plan": "Thương mại, dịch vụ", "group": "tmdv", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Anh · Dự án: Khu đô thị Bắc sông Hiếu giai đoạn 2 (đang thi công xây dựng)", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.83289, "lng": 107.0959}, {"id": "BSH2.GD1", "name": "Đất công thuộc dự án BSH2.GD1", "ward": "Phường Đông Hà", "area": 10983.0, "plan": "Giáo dục", "group": "public", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Anh · Dự án: Khu đô thị Bắc sông Hiếu giai đoạn 2 (đang thi công xây dựng)", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.83474, "lng": 107.09229}, {"id": "BSH2.GD2", "name": "Đất công thuộc dự án BSH2.GD2", "ward": "Phường Đông Hà", "area": 2676.0, "plan": "Giáo dục", "group": "public", "specs": "Đất chưa giao, chưa cho thuê · Phụ trách: Anh · Dự án: Khu đô thị Bắc sông Hiếu giai đoạn 2 (đang thi công xây dựng)", "price": "Đất chưa giao, chưa cho thuê", "legal": "1063/QĐ-UBND ngày 10/4/2025", "method": "Quản lý, khai thác theo quy hoạch", "lat": 16.8353, "lng": 107.09284}];
+    let activeGroup = '';
+    let selectedPlot = null;
+    let isSat = false;
+    let userMarker = null;
+
+    const map = L.map('map', { zoomControl: true }).setView([16.805, 107.105], 12);
+    const streetLayer = L.tileLayer('https://services.arcgisonline.com/arcgis/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 19, attribution: '© Esri'
+    }).addTo(map);
+    const satLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 18, attribution: '© Esri'
+    });
+    const markerLayer = L.layerGroup().addTo(map);
+
+    function fmtNum(n) {
+      return Number(n).toLocaleString('vi-VN', { maximumFractionDigits: 1 });
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(window._tTimer);
+      window._tTimer = setTimeout(() => el.classList.add('hidden'), 2800);
+    }
+
+    function getFiltered() {
+      const q = document.getElementById('searchInput').value.trim().toLowerCase();
+      const ward = document.getElementById('wardFilter').value;
+      return PLOTS.filter(p => {
+        const mg = !activeGroup || getLandColorKey(p.plan) === activeGroup;
+        const mw = !ward || p.ward === ward;
+        const mq = !q || [p.id, p.name, p.plan, p.ward, p.legal].join(' ').toLowerCase().includes(q);
+        return mg && mw && mq;
+      });
+    }
+
+    function openDetail(p) {
+      selectedPlot = p;
+      const meta = GROUP_META[getLandColorKey(p.plan)] || GROUP_META.other;
+      const badge = document.getElementById('dsBadge');
+      badge.textContent = meta.label;
+      badge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full ' + meta.badgeClass;
+      document.getElementById('dsCode').textContent = p.id;
+      document.getElementById('dsName').textContent = p.name;
+      document.getElementById('dsArea').textContent = fmtNum(p.area) + ' m²';
+      document.getElementById('dsWard').textContent = p.ward;
+      document.getElementById('dsPlan').textContent = p.plan || '—';
+      document.getElementById('dsLegal').textContent = p.legal || '—';
+      document.getElementById('dsMethod').textContent = p.method || '—';
+      document.getElementById('dsDirBtn').href = `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`;
+      const sheet = document.getElementById('detailSheet');
+      sheet.classList.remove('sheet-exit');
+      sheet.classList.add('sheet-enter');
+      if (typeof p.lat === 'number' && typeof p.lng === 'number') {
+        map.flyTo([p.lat, p.lng], Math.max(map.getZoom(), 15), { duration: 0.5 });
+      }
+    }
+
+    function closeDetail() {
+      const sheet = document.getElementById('detailSheet');
+      sheet.classList.remove('sheet-enter');
+      sheet.classList.add('sheet-exit');
+    }
+
+    function switchTab(tabId) {
+      ['tabMap', 'tabList', 'tabReg', 'tabStats'].forEach(id => {
+        document.getElementById(id).classList.toggle('hidden', id !== tabId);
+      });
+      document.querySelectorAll('.navBtn').forEach(btn => {
+        const active = btn.dataset.tab === tabId;
+        btn.classList.toggle('text-emerald-600', active);
+        btn.classList.toggle('text-slate-500', !active);
+      });
+      if (tabId === 'tabMap') {
+        setTimeout(() => map.invalidateSize(), 100);
+      }
+    }
+
+    function renderAll() {
+      const list = getFiltered();
+      const totalArea = list.reduce((s, p) => s + Number(p.area || 0), 0);
+      document.getElementById('hdrCount').textContent = list.length;
+      document.getElementById('hdrArea').textContent = (totalArea / 10000).toFixed(2).replace('.', ',');
+
+      // Map markers
+      markerLayer.clearLayers();
+      list.forEach(p => {
+        if (typeof p.lat !== 'number' || typeof p.lng !== 'number') return;
+        const meta = GROUP_META[getLandColorKey(p.plan)] || GROUP_META.other;
+        const r = Math.max(8, Math.min(18, Math.sqrt(p.area) / 14));
+        const m = L.circleMarker([p.lat, p.lng], {
+          radius: r, fillColor: meta.color, color: '#ffffff', weight: 2, opacity: 1, fillOpacity: 0.9
+        }).addTo(markerLayer);
+        m.on('click', () => openDetail(p));
+      });
+
+      // List view
+      const listEl = document.getElementById('tabList');
+      listEl.innerHTML = '';
+      if (list.length === 0) {
+        listEl.innerHTML = '<div class="text-center text-xs text-slate-500 py-12">Không tìm thấy khu đất phù hợp.</div>';
+      } else {
+        list.forEach(p => {
+          const meta = GROUP_META[getLandColorKey(p.plan)] || GROUP_META.other;
+          const card = document.createElement('div');
+          card.className = 'bg-white rounded-2xl border border-slate-200 p-3 shadow-sm active:bg-slate-50';
+          card.innerHTML = `
+            <div class="flex items-start justify-between gap-2 mb-1">
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${meta.badgeClass}">${meta.label}</span>
+              <span class="text-[11px] font-bold text-slate-500">${p.id}</span>
+            </div>
+            <div class="text-xs font-bold text-slate-900 leading-snug mb-1">${p.name}</div>
+            <div class="flex items-center justify-between text-[11px] text-slate-600 mb-2">
+              <span>${p.ward}</span>
+              <strong class="text-slate-900">${fmtNum(p.area)} m²</strong>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <button class="btnViewMap py-1.5 rounded-lg bg-slate-100 text-slate-800 text-[11px] font-semibold">Xem trên bản đồ</button>
+              <a href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}" target="_blank" rel="noopener" class="py-1.5 rounded-lg bg-emerald-50 text-emerald-700 text-[11px] font-semibold text-center">Chỉ đường</a>
+            </div>
+          `;
+          card.querySelector('.btnViewMap').addEventListener('click', () => {
+            switchTab('tabMap');
+            setTimeout(() => openDetail(p), 120);
+          });
+          listEl.appendChild(card);
+        });
+      }
+
+      // Stats view
+      document.getElementById('stTotal').textContent = list.length;
+      document.getElementById('stHa').textContent = (totalArea / 10000).toFixed(2).replace('.', ',');
+
+      const byG = document.getElementById('stByGroup');
+      byG.innerHTML = '';
+      ['tmdv', 'green', 'public', 'other'].forEach(k => {
+        const sub = list.filter(p => getLandColorKey(p.plan) === k);
+        const area = sub.reduce((s, p) => s + Number(p.area || 0), 0);
+        const pct = totalArea > 0 ? (area / totalArea) * 100 : 0;
+        const meta = GROUP_META[k];
+        byG.innerHTML += `
+          <div>
+            <div class="flex justify-between text-[11px] mb-1">
+              <span class="font-medium text-slate-800 inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full" style="background:${meta.color}"></span>${meta.label}</span>
+              <span class="font-bold text-slate-900">${sub.length} khu · ${(area/10000).toFixed(2)} ha</span>
+            </div>
+            <div class="h-1.5 rounded-full bg-slate-100 overflow-hidden"><div class="h-full rounded-full" style="width:${pct.toFixed(1)}%; background:${meta.color}"></div></div>
+          </div>`;
+      });
+
+      const wardMap = {};
+      list.forEach(p => {
+        wardMap[p.ward] = wardMap[p.ward] || { n: 0, a: 0 };
+        wardMap[p.ward].n += 1;
+        wardMap[p.ward].a += Number(p.area || 0);
+      });
+      const byW = document.getElementById('stByWard');
+      byW.innerHTML = '';
+      Object.entries(wardMap).sort((x, y) => y[1].n - x[1].n).forEach(([w, v]) => {
+        byW.innerHTML += `
+          <div class="flex justify-between items-center text-[11px] py-1 border-b border-slate-100 last:border-0">
+            <span class="text-slate-700 font-medium">${w}</span>
+            <span class="text-slate-900 font-bold">${v.n} khu · ${fmtNum(v.a)} m²</span>
+          </div>`;
+      });
+    }
+
+    function populatePlotSelect() {
+      const sel = document.getElementById('regPlot');
+      sel.innerHTML = PLOTS.map(p => `<option value="${p.id}">${p.id} — ${p.name} (${fmtNum(p.area)} m²)</option>`).join('');
+    }
+
+    // Events
+    document.querySelectorAll('.navBtn').forEach(btn => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+    document.querySelectorAll('.chip').forEach(chip => {
+      chip.addEventListener('click', () => {
+        activeGroup = chip.dataset.group;
+        document.querySelectorAll('.chip').forEach(c => {
+          const on = c === chip;
+          c.classList.toggle('bg-white', on);
+          c.classList.toggle('text-slate-900', on);
+          c.classList.toggle('font-semibold', on);
+          c.classList.toggle('bg-slate-800', !on);
+          c.classList.toggle('text-slate-100', !on);
+        });
+        closeDetail();
+        renderAll();
+      });
+    });
+    document.getElementById('searchInput').addEventListener('input', () => { closeDetail(); renderAll(); });
+    document.getElementById('wardFilter').addEventListener('change', () => { closeDetail(); renderAll(); });
+    document.getElementById('btnCloseSheet').addEventListener('click', closeDetail);
+
+    document.getElementById('dsRegBtn').addEventListener('click', () => {
+      if (selectedPlot) document.getElementById('regPlot').value = selectedPlot.id;
+      switchTab('tabReg');
+    });
+
+    document.getElementById('btnToggleLayer').addEventListener('click', () => {
+      isSat = !isSat;
+      if (isSat) { map.removeLayer(streetLayer); satLayer.addTo(map); showToast('Nền ảnh vệ tinh'); }
+      else { map.removeLayer(satLayer); streetLayer.addTo(map); showToast('Nền bản đồ giao thông'); }
+    });
+
+    document.getElementById('btnFitAll').addEventListener('click', () => {
+      const pts = getFiltered().filter(p => typeof p.lat === 'number' && typeof p.lng === 'number').map(p => [p.lat, p.lng]);
+      if (pts.length) map.fitBounds(pts, { padding: [30, 30] });
+    });
+
+    document.getElementById('btnMyLoc').addEventListener('click', () => {
+      if (!navigator.geolocation) { showToast('Thiết bị không hỗ trợ GPS'); return; }
+      showToast('Đang xác định vị trí...');
+      navigator.geolocation.getCurrentPosition(pos => {
+        const ll = [pos.coords.latitude, pos.coords.longitude];
+        if (userMarker) map.removeLayer(userMarker);
+        userMarker = L.circleMarker(ll, { radius: 8, fillColor: '#2563eb', color: '#ffffff', weight: 3, fillOpacity: 1 }).addTo(map).bindPopup('Vị trí của bạn').openPopup();
+        map.flyTo(ll, 15);
+      }, () => showToast('Không lấy được quyền vị trí GPS.'));
+    });
+
+    document.getElementById('mobileRegForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('btnSubmitReg');
+      btn.disabled = true;
+      btn.textContent = 'Đang gửi...';
+      const plotId = document.getElementById('regPlot').value;
+      const plot = PLOTS.find(p => p.id === plotId);
+      const entry = {
+        name: document.getElementById('regName').value.trim(),
+        phone: document.getElementById('regPhone').value.trim(),
+        email: document.getElementById('regEmail').value.trim(),
+        plotId,
+        plotName: plot ? plot.name : '',
+        need: document.getElementById('regNeed').value,
+        note: document.getElementById('regNote').value.trim(),
+        time: new Date().toLocaleString('vi-VN')
+      };
+      let ok = false;
+      if (GOOGLE_SHEETS_WEBAPP_URL) {
+        try {
+          await fetch(GOOGLE_SHEETS_WEBAPP_URL, {
+            method: 'POST', mode: 'no-cors',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify(entry)
+          });
+          ok = true;
+        } catch (err) {}
+      }
+      btn.disabled = false;
+      btn.textContent = 'Gửi đăng ký';
+      e.target.reset();
+      showToast(ok ? 'Đã gửi đăng ký về Google Sheets!' : 'Chưa gửi được, vui lòng kiểm tra mạng.');
+      switchTab('tabMap');
+    });
+
+    populatePlotSelect();
+    renderAll();
+    if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(()=>{})); }
+
+  </script>
+</body>
+</html>
